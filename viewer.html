@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slide Web Viewer</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  :root { --navy:#17354B; --teal:#087576; --line:#D5DEE0; --muted:#5C6E79; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #0e1116; overflow: hidden;
+    font-family: Calibri, "Segoe UI", system-ui, sans-serif; }
+  #bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+    padding: 6px 8px; background: #fff; border-bottom: 1px solid var(--line); }
+  #bar input { flex: 1 1 260px; min-width: 160px; font: inherit; font-size: 14px;
+    padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--navy); }
+  #bar button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--navy); }
+  #bar button.primary { background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600; }
+  #bar .lbl { font-size: 13px; color: var(--muted); margin-left: 4px; }
+  #msg { width: 100%; font-size: 12px; color: var(--muted); }
+  #wrap { position: absolute; left: 0; right: 0; bottom: 0; top: 0; }
+  #wrap { overflow: hidden; }
+  iframe { position: absolute; left: 0; top: 0; border: 0; display: block; background: #0e1116;
+    transform-origin: 0 0; }
+  body.show #bar { display: none; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <input id="url" type="url" spellcheck="false" aria-label="Web address (https)">
+    <button id="load" class="primary">Load</button>
+    <span class="lbl">Timer:</span>
+    <button data-min="5">5</button><button data-min="10">10</button>
+    <button data-min="15">15</button><button data-min="20">20</button>
+    <span class="lbl">Zoom:</span>
+    <button id="zOut" title="Smaller">&minus;</button><button id="zFit" title="Fit the page to the box">Fit</button><button id="zIn" title="Bigger">+</button>
+    <span id="zPct" class="lbl">100%</span>
+    <div id="msg">Type an https address, then select Load. Fit makes the page fit the box. The toolbar hides in Slide Show.</div>
+  </div>
+  <div id="wrap"><iframe id="frame" title="Web page" allow="autoplay; fullscreen; clipboard-write"></iframe></div>
+
+<script>
+(function () {
+  const TIMER = "https://aorzechowski2.github.io/gtc-break-timer/";
+  const DEFAULT_URL = TIMER + "#10";
+  const $ = id => document.getElementById(id);
+  const bar = $("bar"), wrap = $("wrap"), frame = $("frame"), urlIn = $("url"), msg = $("msg");
+  let inOffice = false;
+
+  // The page is drawn as if the box were at least BASE_W x BASE_H, then scaled to fit the box.
+  const BASE_W = 1280, BASE_H = 800;
+  let userZoom = 1;            // 1 = Fit; saved for each slide
+  function layout() {
+    wrap.style.top = document.body.classList.contains("show") ? "0px" : bar.offsetHeight + "px";
+    const W = wrap.clientWidth, H = wrap.clientHeight;
+    if (!W || !H) return;
+    const z = Math.min(W / BASE_W, H / BASE_H) * userZoom;
+    frame.style.width = (W / z) + "px";
+    frame.style.height = (H / z) + "px";
+    frame.style.transform = "scale(" + z + ")";
+    $("zPct").textContent = Math.round(userZoom * 100) + "%";
+  }
+  function setZoom(v, persist) {
+    userZoom = Math.max(0.5, Math.min(2.5, Math.round(v * 100) / 100));
+    layout();
+    if (persist && inOffice) {
+      try { Office.context.document.settings.set("zoom", userZoom); Office.context.document.settings.saveAsync(); } catch (e) {}
+    }
+  }
+  window.addEventListener("resize", layout);
+
+  function clean(u) {
+    u = (u || "").trim();
+    if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    return u.replace(/^http:\/\//i, "https://");
+  }
+
+  function show(u) {
+    urlIn.value = u;
+    if (frame.getAttribute("src") !== u) frame.setAttribute("src", u);
+  }
+
+  function save(u) {
+    if (!inOffice) return;
+    try {
+      Office.context.document.settings.set("url", u);
+      Office.context.document.settings.saveAsync(r => {
+        msg.textContent = r.status === Office.AsyncResultStatus.Succeeded
+          ? "Saved for this slide. The toolbar hides in Slide Show."
+          : "Could not save the address. Select Load again.";
+      });
+    } catch (e) { /* settings not available */ }
+  }
+
+  function loadUrl(u) {
+    u = clean(u);
+    if (!u) { msg.textContent = "Type an https address first."; return; }
+    show(u); save(u);
+  }
+
+  $("load").addEventListener("click", () => loadUrl(urlIn.value));
+  urlIn.addEventListener("keydown", e => { if (e.key === "Enter") loadUrl(urlIn.value); });
+  $("zOut").addEventListener("click", () => setZoom(userZoom - 0.1, true));
+  $("zIn").addEventListener("click", () => setZoom(userZoom + 0.1, true));
+  $("zFit").addEventListener("click", () => setZoom(1, true));
+  document.querySelectorAll("button[data-min]").forEach(b =>
+    b.addEventListener("click", () => loadUrl(TIMER + "#" + b.dataset.min)));
+
+  // Slide Show is "read" view: hide the toolbar there
+  function setView(v) {
+    document.body.classList.toggle("show", v === "read");
+    layout();
+  }
+
+  function start(info) {
+    inOffice = !!(info && info.host);
+    let u = DEFAULT_URL;
+    if (inOffice) {
+      try { u = Office.context.document.settings.get("url") || DEFAULT_URL; } catch (e) {}
+      try { const zz = parseFloat(Office.context.document.settings.get("zoom")); if (zz > 0) userZoom = zz; } catch (e) {}
+      try {
+        Office.context.document.getActiveViewAsync(r => { if (r.status === "succeeded") setView(r.value); });
+        Office.context.document.addHandlerAsync(Office.EventType.ActiveViewChanged, a => setView(a.activeView));
+      } catch (e) {}
+    }
+    show(u);
+    layout();
+  }
+
+  if (window.Office && Office.onReady) Office.onReady(start);
+  else start(null);
+})();
+</script>
+</body>
+</html>

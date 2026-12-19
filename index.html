@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Countdown Timer</title>
+<style>
+  :root{
+    --bg:#0e1116; --fg:#f2f4f7; --muted:#8a93a3; --line:#222833; --panel:#151a21;
+    --accent:#4fa3ff; --warn:#f2b441; --end:#ff5a5f;
+    --state:var(--accent);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    overflow:hidden; user-select:none;
+  }
+  body.warn{--state:var(--warn)}
+  body.done{--state:var(--end)}
+
+  .stage{flex:1; width:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2.5vh; padding-top:2vh}
+  .title{
+    font-size:clamp(16px,2.6vh,30px); letter-spacing:.22em; text-transform:uppercase;
+    color:var(--muted); font-weight:500; text-align:center; outline:none;
+    min-width:6em; padding:.2em .6em; border-radius:6px; user-select:text; cursor:text;
+  }
+  .title:focus{background:var(--panel); color:var(--fg)}
+
+  .dial{position:relative; width:min(58vh,90vw); aspect-ratio:1}
+  .caption-wrap{width:min(1150px,92vw); min-height:calc(2 * 1.38 * clamp(19px,3.5vh,38px) + 30px); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:10px}
+  .caption-tag{font-size:12px; letter-spacing:.22em; text-transform:uppercase; color:var(--accent); opacity:.85}
+  .caption-bar{width:72px; height:2px; background:var(--line); border-radius:2px; overflow:hidden}
+  .caption-bar i{display:block; height:100%; width:0; background:var(--accent); opacity:.8}
+  .caption{
+    font-size:clamp(19px,3.5vh,38px); line-height:1.38; font-weight:400; color:#e8ecf1;
+    text-align:center; opacity:0; transform:translateY(6px);
+    transition:opacity .7s ease, transform .7s ease; text-wrap:balance;
+  }
+  .caption.show{transform:none}
+  input#capSecs{width:56px; font-size:15px; padding:8px 4px}
+  .caption.show{opacity:1}
+  body.no-captions .caption-wrap{visibility:hidden}
+  select{
+    font:inherit; font-size:14px; padding:8px 10px; border-radius:8px;
+    background:var(--panel); color:var(--fg); border:1px solid var(--line);
+  }
+  .dial svg{width:100%; height:100%; transform:rotate(-90deg); display:block}
+  .track{stroke:var(--line)}
+  .prog{stroke:var(--state); transition:stroke .8s ease}
+  .center{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center}
+  .time{
+    font-size:min(16vh,21vw); font-weight:250; line-height:1;
+    font-variant-numeric:tabular-nums; letter-spacing:-.02em; transition:color .8s ease;
+  }
+  .time.long{font-size:min(11.5vh,15vw)}
+  body.done .time{color:var(--end); animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  .sub{margin-top:2.2vh; font-size:clamp(14px,2.4vh,24px); color:var(--muted); min-height:1.3em; text-align:center}
+  body.done .sub{color:var(--fg)}
+
+  .controls{
+    width:100%; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; justify-content:center;
+    padding:18px 20px 26px; transition:opacity .6s ease;
+  }
+  body.running.idle .controls{opacity:0; pointer-events:none}
+  body.running.idle{cursor:none}
+  .group{display:flex; gap:8px; align-items:center}
+  .sep{width:1px; height:28px; background:var(--line)}
+  label.small{font-size:13px; color:var(--muted)}
+  input[type=number]{
+    width:64px; padding:9px 6px; text-align:center; font-size:18px; font-variant-numeric:tabular-nums;
+    background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px;
+  }
+  input[type=number]:focus{outline:none; border-color:var(--accent)}
+  input[type=number]:disabled{opacity:.45}
+  .colon{font-size:20px; color:var(--muted)}
+  button{
+    font:inherit; font-size:14px; padding:9px 14px; border-radius:8px; cursor:pointer;
+    background:var(--panel); color:var(--fg); border:1px solid var(--line);
+    transition:border-color .2s, background .2s;
+  }
+  button:hover{border-color:#3a4352}
+  button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  button.primary{background:var(--accent); border-color:var(--accent); color:#071322; font-weight:600; min-width:96px}
+  button.primary:hover{filter:brightness(1.08)}
+  button.preset{padding:9px 11px; color:var(--muted)}
+  button.preset:hover{color:var(--fg)}
+  button[hidden]{display:none}
+  .check{display:flex; gap:6px; align-items:center; font-size:13px; color:var(--muted); cursor:pointer}
+  .check input{accent-color:var(--accent)}
+  .hint{width:100%; text-align:center; font-size:12px; color:#5b6372; margin-top:4px}
+  kbd{font-family:inherit; border:1px solid var(--line); border-radius:4px; padding:0 5px}
+</style>
+</head>
+<body>
+  <main class="stage">
+    <div class="title" id="title" contenteditable="true" spellcheck="false" title="Click to change the label">Break</div>
+    <div class="dial">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="track" cx="100" cy="100" r="92" fill="none" stroke-width="5"/>
+        <circle class="prog" id="prog" cx="100" cy="100" r="92" fill="none" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+      <div class="center">
+        <div class="time" id="time" role="timer" aria-live="off">10:00</div>
+        <div class="sub" id="sub">Ready</div>
+      </div>
+    </div>
+    <div class="caption-wrap" aria-live="polite">
+      <div class="caption-tag" id="capTag">AI</div>
+      <div class="caption-bar" aria-hidden="true"><i id="capBar"></i></div>
+      <div class="caption" id="caption"></div>
+    </div>
+  </main>
+
+  <section class="controls" id="controls">
+    <div class="group">
+      <input type="number" id="min" min="0" max="599" value="10" aria-label="Minutes">
+      <span class="colon">:</span>
+      <input type="number" id="sec" min="0" max="59" value="00" aria-label="Seconds">
+      <label class="small">min : sec</label>
+    </div>
+    <div class="group">
+      <button class="preset" data-m="5">5</button>
+      <button class="preset" data-m="10">10</button>
+      <button class="preset" data-m="15">15</button>
+      <button class="preset" data-m="20">20</button>
+      <button class="preset" data-m="30">30</button>
+    </div>
+    <span class="sep"></span>
+    <div class="group">
+      <button class="primary" id="start">Start</button>
+      <button id="minus">&minus;1 min</button>
+      <button id="plus">+1 min</button>
+      <button id="reset">Reset</button>
+      <button id="stopSound" hidden>Stop sound</button>
+    </div>
+    <span class="sep"></span>
+    <div class="group">
+      <label class="check"><input type="checkbox" id="soundOn" checked> Beeper</label>
+      <label class="check"><input type="checkbox" id="warnOn" checked> 1-min chime</label>
+      <label class="check"><input type="checkbox" id="capOn" checked> Captions</label>
+      <select id="topic" aria-label="Caption topic">
+        <option value="mixed">Mixed</option>
+        <option value="ai">AI</option>
+        <option value="data">Data Analytics</option>
+      </select>
+      <label class="check" title="Seconds between captions">Every <input type="number" id="capSecs" min="5" max="120" value="10" aria-label="Seconds between captions"> s</label>
+      <button id="nextCap" title="Show the next caption">Next caption</button>
+      <button id="test">Test sound</button>
+      <button id="fs">Full screen</button>
+    </div>
+    <div class="hint"><kbd>Space</kbd> start / pause &nbsp; <kbd>R</kbd> reset &nbsp; <kbd>F</kbd> full screen &nbsp; <kbd>S</kbd> stop sound &nbsp; Click the label to change it</div>
+  </section>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const body = document.body;
+  const prog = $('prog'), timeEl = $('time'), subEl = $('sub');
+  const R = 92, C = 2 * Math.PI * R;
+  prog.style.strokeDasharray = C;
+  prog.style.strokeDashoffset = 0;
+
+  let state = 'idle';           // idle | running | paused | done
+  let totalMs = 600000;         // planned duration
+  let remainingMs = 600000;
+  let endAt = 0;                // performance.now() target (monotonic, no drift)
+  let warned = false;
+  let lastShown = null;
+
+  /* ---------- helpers ---------- */
+  const pad = n => String(n).padStart(2, '0');
+  function fmt(sec){
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+  function readInput(){
+    let m = parseInt($('min').value, 10); let s = parseInt($('sec').value, 10);
+    m = isNaN(m) ? 0 : Math.max(0, Math.min(599, m));
+    s = isNaN(s) ? 0 : Math.max(0, Math.min(59, s));
+    return (m * 60 + s) * 1000;
+  }
+  function clockAt(ms){
+    return new Date(Date.now() + ms).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  }
+  function setInputsEnabled(on){ $('min').disabled = !on; $('sec').disabled = !on; }
+
+  /* ---------- rendering ---------- */
+  function render(){
+    const secs = Math.max(0, Math.ceil(remainingMs / 1000));
+    const txt = fmt(secs);
+    if (txt !== lastShown){
+      timeEl.textContent = txt;
+      timeEl.classList.toggle('long', secs >= 3600);
+      lastShown = txt;
+    }
+    const frac = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    prog.style.strokeDashoffset = state === 'done' ? 0 : C * (1 - frac);
+    body.classList.toggle('warn', state !== 'done' && state !== 'idle' && secs <= 60 && totalMs > 60000);
+  }
+  function setSub(t){ subEl.textContent = t; }
+
+  /* ---------- timing ---------- */
+  function tick(){
+    if (state !== 'running') return;
+    remainingMs = endAt - performance.now();
+    if (!warned && $('warnOn').checked && totalMs > 90000 && remainingMs <= 60000 && remainingMs > 0){
+      warned = true; chime(); setSub('1 minute left');
+    }
+    if (remainingMs <= 0){ remainingMs = 0; finish(); }
+    render();
+  }
+  function loop(){ tick(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+  setInterval(tick, 250);   // keeps time and fires the beeper when the tab is in the background
+
+  /* ---------- actions ---------- */
+  function start(){
+    unlockAudio();
+    if (state === 'running'){ pause(); return; }
+    if (state === 'idle' || state === 'done'){
+      stopSound();
+      totalMs = readInput();
+      if (totalMs <= 0){ setSub('Enter a time'); return; }
+      remainingMs = totalMs; warned = remainingMs <= 60000;
+    }
+    endAt = performance.now() + remainingMs;
+    state = 'running';
+    body.classList.remove('done');
+    body.classList.add('running');
+    $('start').textContent = 'Pause';
+    setInputsEnabled(false);
+    setSub('Back at ' + clockAt(remainingMs));
+    requestWake();
+    bumpIdle();
+  }
+  function pause(){
+    remainingMs = Math.max(0, endAt - performance.now());
+    state = 'paused';
+    body.classList.remove('running', 'idle');
+    $('start').textContent = 'Resume';
+    setSub('Paused');
+    releaseWake();
+    render();
+  }
+  function reset(){
+    stopSound();
+    state = 'idle';
+    totalMs = readInput(); remainingMs = totalMs; warned = false;
+    body.classList.remove('running', 'idle', 'done', 'warn');
+    $('start').textContent = 'Start';
+    setInputsEnabled(true);
+    setSub('Ready');
+    releaseWake();
+    render();
+  }
+  // delta = +1 or -1 minute. The time never goes below 1 minute (idle) or 1 second (running).
+  function addMinute(delta){
+    delta = delta || 1;
+    const d = delta * 60000;
+    if (state === 'running'){
+      const left = endAt - performance.now();
+      const step = delta < 0 ? -Math.min(60000, Math.max(0, left - 1000)) : d;
+      endAt += step; totalMs = Math.max(1000, totalMs + step); remainingMs = endAt - performance.now();
+      warned = remainingMs <= 60000;
+      setSub('Back at ' + clockAt(remainingMs));
+    } else if (state === 'paused'){
+      const step = delta < 0 ? -Math.min(60000, Math.max(0, remainingMs - 1000)) : d;
+      remainingMs += step; totalMs = Math.max(1000, totalMs + step);
+      warned = remainingMs <= 60000;
+    } else {
+      const ms = Math.max(60000, readInput() + d);
+      const sec = Math.round(ms / 1000);
+      $('min').value = Math.min(599, Math.floor(sec / 60)); $('sec').value = pad(sec % 60);
+      if (state === 'done'){ reset(); } else { totalMs = remainingMs = readInput(); }
+    }
+    render();
+  }
+  function finish(){
+    state = 'done';
+    body.classList.remove('running', 'idle', 'warn');
+    body.classList.add('done');
+    $('start').textContent = 'Restart';
+    setInputsEnabled(true);
+    setSub('Time is up');
+    releaseWake();
+    alarm();
+  }
+
+  /* ---------- sound (Web Audio, no files needed) ---------- */
+  let ac = null, nodes = [], stopTimer = null;
+  function unlockAudio(){
+    try{
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    }catch(e){ ac = null; }
+  }
+  function tone(t, freq, dur, vol, type){
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'square'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.setValueAtTime(vol, t + dur - 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+    nodes.push(o);
+  }
+  function alarm(){
+    if (!$('soundOn').checked) return;
+    unlockAudio(); if (!ac) return;
+    stopSound();
+    const t0 = ac.currentTime + 0.05, rounds = 6;   // about 8 seconds of beeping
+    for (let r = 0; r < rounds; r++)
+      for (let i = 0; i < 4; i++) tone(t0 + r * 1.4 + i * 0.18, 1000, 0.11, 0.22, 'square');
+    $('stopSound').hidden = false;
+    stopTimer = setTimeout(() => { $('stopSound').hidden = true; nodes = []; }, rounds * 1400 + 300);
+  }
+  function chime(){
+    if (!$('soundOn').checked) return;
+    unlockAudio(); if (!ac) return;
+    const t = ac.currentTime + 0.05;
+    tone(t, 660, 0.35, 0.25, 'sine'); tone(t + 0.3, 880, 0.5, 0.25, 'sine');
+  }
+  function stopSound(){
+    nodes.forEach(o => { try{ o.stop(); }catch(e){} });
+    nodes = []; clearTimeout(stopTimer); $('stopSound').hidden = true;
+  }
+
+  /* ---------- keep the screen awake while running ---------- */
+  let wake = null;
+  async function requestWake(){
+    try{ if ('wakeLock' in navigator && !wake){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } }catch(e){ wake = null; }
+  }
+  function releaseWake(){ try{ if (wake) wake.release(); }catch(e){} wake = null; }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible'){ tick(); if (state === 'running') requestWake(); }
+  });
+
+  /* ---------- hide controls when the mouse is still ---------- */
+  let idleTimer = null;
+  function bumpIdle(){
+    body.classList.remove('idle'); clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (state === 'running') body.classList.add('idle'); }, 3000);
+  }
+  ['mousemove','mousedown','touchstart'].forEach(ev => document.addEventListener(ev, bumpIdle, {passive:true}));
+
+  /* ---------- full screen ---------- */
+  function toggleFs(){
+    try{
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+      else document.exitFullscreen().catch(()=>{});
+    }catch(e){}
+  }
+  document.addEventListener('fullscreenchange', () => { $('fs').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+
+  /* ---------- wiring ---------- */
+  $('start').addEventListener('click', start);
+  $('reset').addEventListener('click', reset);
+  $('plus').addEventListener('click', () => addMinute(1));
+  $('minus').addEventListener('click', () => addMinute(-1));
+  $('stopSound').addEventListener('click', stopSound);
+  $('test').addEventListener('click', () => { unlockAudio(); const was = $('soundOn').checked; $('soundOn').checked = true; alarm(); $('soundOn').checked = was; });
+  $('fs').addEventListener('click', toggleFs);
+  document.querySelectorAll('.preset').forEach(b => b.addEventListener('click', () => {
+    $('min').value = b.dataset.m; $('sec').value = '00';
+    if (state !== 'running') reset();
+  }));
+  ['min','sec'].forEach(id => {
+    $(id).addEventListener('input', () => { if (state === 'idle' || state === 'done'){ if (state === 'done') reset(); totalMs = remainingMs = readInput(); render(); } });
+    $(id).addEventListener('blur', () => { if (id === 'sec') $('sec').value = pad(parseInt($('sec').value || 0, 10) || 0); });
+    $(id).addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); $(id).blur(); start(); } });
+  });
+  $('title').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); $('title').blur(); } });
+
+  document.addEventListener('keydown', e => {
+    const t = e.target;
+    if (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'SELECT') return;
+    const k = e.key.toLowerCase();
+    if (e.code === 'Space'){ e.preventDefault(); if (state === 'done') { stopSound(); reset(); } else start(); }
+    else if (k === 'r') reset();
+    else if (k === 'f') toggleFs();
+    else if (k === 's') stopSound();
+    else return;
+    bumpIdle();
+  });
+
+  /* ---------- rotating humorous captions ---------- */
+  const CAPTIONS = {
+    ai: [
+      "I asked the AI to make me a sandwich. It gave me a 12-step plan and a disclaimer.",
+      "Our chatbot is 99% confident. That is the part that worries me.",
+      "Prompt engineering: the art of saying “please” to a computer in seven paragraphs.",
+      "The model did not hallucinate. It had a very creative interpretation of the facts.",
+      "Machine learning is like a teenager. It learns from what you do, not from what you say.",
+      "I told the AI to think step by step. It is now on step 4,000.",
+      "Our AI strategy is simple. We add “AI-powered” to every slide.",
+      "The agent finished the task in 3 seconds. Then it spent 10 minutes telling us how well it did.",
+      "Overfitting: the model memorized the practice test and failed the real exam.",
+      "Temperature 0: correct and boring. Temperature 2: a poem about your tax return.",
+      "Every AI demo works perfectly. Until the CEO walks into the room.",
+      "My AI assistant called my code “interesting.” I think that was a polite review.",
+      "Human in the loop: the person who clicks “Approve” right after lunch.",
+      "Context window full. Please forget something unimportant, like my birthday.",
+      "Reinforcement learning: a model that tries everything, like a toddler near a cookie jar.",
+      "The robots are not taking over yet. They cannot find the conference room either.",
+      "The AI gave me three citations. Two of them were very confident fiction.",
+      "We replaced the meeting with an AI summary. Now we have a meeting about the summary.",
+      "The AI wrote my email in 2 seconds. I spent 20 minutes making it sound less like an AI.",
+      "I asked for a short answer. I got a short answer, five bullet points and a summary of the bullet points.",
+      "Zero-shot learning: how I took my first statistics exam.",
+      "Our model has 70 billion parameters. It still cannot choose a place for lunch.",
+      "AI pilot project: 3 weeks to build, 3 months to approve the slide about it.",
+      "The AI is not biased. It only learned from the internet. So, yes, it is biased.",
+      "Agentic AI: the intern who never sleeps and never asks where the stapler is.",
+      "The AI said, \u201cI cannot help with that.\u201d Finally, it sounds like a real help desk.",
+      "My AI assistant and I have an agreement. I pretend it is always right, and it pretends my prompts make sense.",
+      "AI can pass the bar exam. It still cannot pass the test that asks it to click every traffic light.",
+      "We asked the AI to reduce our meeting time. It scheduled a meeting to discuss it.",
+      "The AI said, \u201cI do not have personal opinions.\u201d Then it gave me twelve.",
+      "I asked the AI if it will replace me. It said no. Then it asked for my password.",
+      "AI is like a new hire with a PhD and no common sense. Brilliant on day one. Defeated by the coffee machine.",
+      "Our AI project is 90% done. The other 90% is finding the data.",
+      "\u201cState of the art\u201d means the model came out last Tuesday and is already old.",
+      "A GPU walks into a bar. The bar is now 10 degrees warmer.",
+      "My prompt said \u201cBe brief.\u201d The answer started with \u201cCertainly! What a great question!\u201d",
+      "Why did the neural network need therapy? Too many hidden layers.",
+      "Why did the AI cross the road? It was 87% confident there was a chicken on the other side.",
+      "Rule number one for chatbots: never ask it to \u201cmake it pop.\u201d",
+      "The AI did not pass the Turing test. But it passed the \u201csounds exactly like my manager\u201d test.",
+      "The AI agent booked my flight, my hotel and my car. Then it booked a second hotel \u201cjust in case.\u201d",
+      "Multimodal AI: it can now misunderstand you in text, images and audio.",
+      "I asked the AI to explain AI. It said, \u201cIt is complicated.\u201d Same.",
+      "AI agents are like cats. They do what they want, and then act like it was your idea.",
+      "We turned on the \u201ccreative\u201d setting. Now the AI writes our status reports as haiku.",
+      "The AI apologized for the confusion. I was not confused before. I am now.",
+      "Shadow AI: the tool IT never approved and Marketing has used every day since March.",
+      "An AI that agrees with everything you say is not an assistant. It is a fan club.",
+      "The AI finished my sentence before I did. Unfortunately, it was not the sentence I had in mind.",
+      "I asked the AI for a funny caption for this break screen. You are reading the result."
+    ],
+    data: [
+      "Correlation is not causation. But it does send some very suggestive emails.",
+      "There are 10 kinds of analysts: those who understand binary and those who do not.",
+      "Data work is 80% cleaning and 20% complaining about the cleaning.",
+      "A dashboard with 47 charts is not insight. It is a cry for help.",
+      "A p-value walks into a bar. The bartender asks, “Are you significant?” It says, “That depends on your alpha.”",
+      "Excel is not a database. Somebody please tell the 400 tabs in Finance.",
+      "The statistician drowned in a river that was, on average, 3 feet deep.",
+      "A null value walks into a meeting. Nobody can say if it is there.",
+      "SQL query, line 1: SELECT *. Line 2: regret.",
+      "Garbage in, garbage out. But now the garbage has a very nice dashboard.",
+      "The KPI went up 2%. The VP called it a trend. The control chart called it Tuesday.",
+      "A sample size of one is not a study. It is a story.",
+      "Data scientists do not fall in love. They regress toward someone.",
+      "The forecast is 90% accurate. The other 10% is next quarter.",
+      "“Let me pull that number for you.” Famous last words before the analyst vanished for three days.",
+      "Three-dimensional bar charts: making small differences look like mountains since 1995.",
+      "The model is perfect on the training data. Reality was not in the training data.",
+      "Version control for analysts: final.xlsx, final_v2.xlsx, final_REAL.xlsx, final_USE_THIS.xlsx.",
+      "To a person, “N/A”, “n/a”, “none” and “?” are the same value. Your database does not agree.",
+      "Two random variables walk into a bar. They are independent, so they do not talk.",
+      "Our data is real-time. Real time from last Thursday.",
+      "The scariest thing in a spreadsheet: a merged cell in the middle of the data.",
+      "Date formats: the only place where 03/04 can start an international argument.",
+      "Regression to the mean: why your best month is usually followed by a normal one, and a call from your boss.",
+      "A SQL query walks into a bar, goes up to two tables and asks, \u201cCan I join you?\u201d",
+      "Our quarterly numbers went up 300%. Then we found the duplicate rows.",
+      "The meeting starts at 9:00. The data refresh finishes at 9:05. The questions start at 9:01.",
+      "A billionaire walks into a bar. On average, everyone in the bar is now rich. That is why we report the median.",
+      "If your chart needs a legend to explain the legend, start again.",
+      "A statistician says \u201cI am 95% sure\u201d about everything, including lunch.",
+      "Run charts: one point is just a point. Eight in a row is a conversation.",
+      "Three statisticians go hunting. One misses a foot to the left, one misses a foot to the right. The third shouts, \u201cWe got it!\u201d",
+      "The data says customers love the new feature. The data is three customers and my mother.",
+      "Survivorship bias: everyone who tried this and failed was not available for the survey.",
+      "Sampling bias: we asked people at the gym if they exercise. 100% said yes.",
+      "ETL means Extract, Transform, Load. In practice it means Every Time, Late.",
+      "Simpson\u2019s paradox: the numbers are good, the numbers are bad, and both are true.",
+      "We asked IT for clean data. They sent a file called clean_data_final_NOT_CLEAN.csv.",
+      "Predictive analytics: I predict someone will ask for this report again on Friday, with one small change.",
+      "Two charts with different y-axes walk into a board meeting. Somebody gets a promotion.",
+      "Error bars: the most honest part of the chart, and the first part people want to delete.",
+      "The column named \u201cMisc\u201d always holds the most important data in the company.",
+      "A good chart takes 5 seconds to understand. A bad chart takes 5 meetings.",
+      "\u201cThis report must be real-time.\u201d - A person who opens it once a month.",
+      "My model has an R-squared of 0.99. It is also using the answer as an input.",
+      "A/B test results: version A and version B both lost to the version the CEO liked.",
+      "Anomaly detection flagged 4,000 anomalies. The real anomaly was the threshold.",
+      "Statistics: the only field where \u201cnormal\u201d is an assumption, not a compliment.",
+      "A control chart does not care about your opinion. That is why I trust it.",
+      "Statistics means never having to say you are certain."
+    ]
+  };
+  const CAP_KEY = 'countdownTimer.captionSeconds.v2';
+  const capEl = $('caption'), capTag = $('capTag'), capBar = $('capBar');
+  let capQueue = [], capTimer = null;
+
+  // Caption interval: default 10 s, remembers the last value used in this browser
+  function loadCapSecs(){
+    let v = 10;
+    try{ const s = parseInt(localStorage.getItem(CAP_KEY), 10); if (s >= 5 && s <= 120) v = s; }catch(e){}
+    return v;
+  }
+  function capMs(){
+    let v = parseInt($('capSecs').value, 10);
+    if (isNaN(v)) v = 10;
+    v = Math.max(5, Math.min(120, v));
+    return v * 1000;
+  }
+  $('capSecs').value = loadCapSecs();
+  $('capSecs').addEventListener('change', () => {
+    const v = capMs() / 1000;
+    $('capSecs').value = v;
+    try{ localStorage.setItem(CAP_KEY, String(v)); }catch(e){}
+    clearInterval(capTimer); capTimer = setInterval(nextCaption, capMs());
+    runBar();
+  });
+  $('capSecs').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); $('capSecs').blur(); } });
+
+  // Thin bar under the topic label fills while each caption is on screen
+  function runBar(){
+    capBar.style.transition = 'none'; capBar.style.width = '0';
+    void capBar.offsetWidth;
+    capBar.style.transition = `width ${capMs()}ms linear`; capBar.style.width = '100%';
+  }
+
+  function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  // Caption order is saved per topic, so the next break continues where the last one stopped
+  const PROG_KEY = 'countdownTimer.captionProgress';
+  let capOrder = [], capPos = 0;
+  function poolFor(topic){
+    let ids = [];
+    if (topic === 'ai' || topic === 'mixed') ids = ids.concat(CAPTIONS.ai.map((_, i) => 'ai:' + i));
+    if (topic === 'data' || topic === 'mixed') ids = ids.concat(CAPTIONS.data.map((_, i) => 'data:' + i));
+    return ids;
+  }
+  function getItem(id){
+    const parts = String(id).split(':'), list = CAPTIONS[parts[0]], t = list && list[+parts[1]];
+    return t ? {t, tag: parts[0] === 'ai' ? 'AI' : 'Data Analytics'} : null;
+  }
+  function loadProg(){ try{ return JSON.parse(localStorage.getItem(PROG_KEY) || '{}') || {}; }catch(e){ return {}; } }
+  function saveProg(){
+    try{ const p = loadProg(); p[$('topic').value] = {order: capOrder, pos: capPos}; localStorage.setItem(PROG_KEY, JSON.stringify(p)); }catch(e){}
+  }
+  function buildQueue(fresh){
+    const topic = $('topic').value, pool = poolFor(topic), s = loadProg()[topic];
+    const valid = !fresh && s && Array.isArray(s.order) && s.order.length === pool.length &&
+      new Set(s.order).size === pool.length && s.order.every(getItem) &&
+      Number.isInteger(s.pos) && s.pos >= 0 && s.pos < s.order.length;
+    if (valid){ capOrder = s.order; capPos = s.pos; }
+    else {
+      const last = capOrder[capOrder.length - 1];
+      capOrder = shuffle(pool.slice()); capPos = 0;   // every caption shows once before any repeats
+      if (capOrder.length > 1 && capOrder[0] === last){ [capOrder[0], capOrder[1]] = [capOrder[1], capOrder[0]]; }
+    }
+  }
+  function nextCaption(){
+    if (!$('capOn').checked) return;
+    if (!capOrder.length) buildQueue();
+    if (capPos >= capOrder.length) buildQueue(true);
+    const item = getItem(capOrder[capPos]); capPos++;
+    saveProg();
+    if (!item) return;
+    capEl.classList.remove('show');
+    setTimeout(() => {
+      capEl.textContent = item.t;
+      capTag.textContent = item.tag;
+      capEl.classList.add('show');
+    }, 700);
+    runBar();
+  }
+  function restartCaptions(){
+    clearInterval(capTimer);
+    body.classList.toggle('no-captions', !$('capOn').checked);
+    if (!$('capOn').checked) return;
+    buildQueue(); nextCaption();
+    capTimer = setInterval(nextCaption, capMs());
+  }
+  $('topic').addEventListener('change', restartCaptions);
+  $('capOn').addEventListener('change', restartCaptions);
+  $('nextCap').addEventListener('click', () => { nextCaption(); clearInterval(capTimer); capTimer = setInterval(nextCaption, capMs()); });
+
+  /* ---------- remember settings in this browser ---------- */
+  const SETTINGS_KEY = 'countdownTimer.settings';
+  function saveSettings(){
+    try{
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        topic: $('topic').value,
+        soundOn: $('soundOn').checked,
+        warnOn: $('warnOn').checked,
+        capOn: $('capOn').checked
+      }));
+    }catch(e){}
+  }
+  function loadSettings(){
+    try{
+      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+      if (!s) return;
+      if (['mixed','ai','data'].includes(s.topic)) $('topic').value = s.topic;
+      if (typeof s.soundOn === 'boolean') $('soundOn').checked = s.soundOn;
+      if (typeof s.warnOn === 'boolean') $('warnOn').checked = s.warnOn;
+      if (typeof s.capOn === 'boolean') $('capOn').checked = s.capOn;
+    }catch(e){}
+  }
+  ['topic','soundOn','warnOn','capOn'].forEach(id => $(id).addEventListener('change', saveSettings));
+
+  /* ---------- start time from the link: #10 = 10 minutes, #7:30 = 7 min 30 s ---------- */
+  function applyHash(){
+    const m = /^#(\d{1,3})(?::(\d{1,2}))?$/.exec(location.hash || '');
+    if (!m || state === 'running') return;
+    $('min').value = Math.min(599, parseInt(m[1], 10));
+    $('sec').value = pad(Math.min(59, parseInt(m[2] || '0', 10)));
+    reset();
+  }
+  window.addEventListener('hashchange', applyHash);
+
+  loadSettings();
+  restartCaptions();
+  applyHash();
+  render();
+})();
+</script>
+</body>
+</html>

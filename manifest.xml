@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:type="ContentApp">
+  <Id>924f9e7f-4c3e-4849-8ce5-135b5b138859</Id>
+  <Version>1.1.0.0</Version>
+  <ProviderName>Anthony (Tony) Orzechowski</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Slide Web Viewer"/>
+  <Description DefaultValue="Shows a live web page on a slide, such as the GTC break timer. The toolbar hides in Slide Show."/>
+  <IconUrl DefaultValue="https://aorzechowski2.github.io/gtc-break-timer/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://aorzechowski2.github.io/gtc-break-timer/icon-64.png"/>
+  <SupportUrl DefaultValue="https://aorzechowski2.github.io/gtc-break-timer/"/>
+  <AppDomains>
+    <AppDomain>https://aorzechowski2.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Presentation"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://aorzechowski2.github.io/gtc-break-timer/viewer.html"/>
+    <RequestedWidth>720</RequestedWidth>
+    <RequestedHeight>480</RequestedHeight>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <AllowSnapshot>true</AllowSnapshot>
+</OfficeApp>
